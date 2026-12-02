@@ -48,7 +48,7 @@ fn an_installed_face_wins_over_the_built_in_one_and_a_loaded_one_over_both() {
     assert_eq!(drawn(&db, "Bold").as_deref(), Some("Built-in-Bold"));
     // An installed variable font names the style through a named instance: it wins too.
     let mut variable = face(bytes, false, "Light", "Installed-Variable");
-    variable.instances.push(NamedInstance { name: "Bold".into(), coords: Vec::new() });
+    variable.instances.push(NamedInstance { name: "Bold".into(), coords: Vec::new(), postscript: None });
     db.add(variable);
     assert_eq!(drawn(&db, "Bold").as_deref(), Some("Installed-Variable"));
     db.add_loaded(face(bytes, false, "Regular", "Loaded-Regular"));
@@ -72,4 +72,25 @@ fn an_installed_style_the_built_in_family_has_is_read_and_drawn() {
     let f = db.find("Brand Sans", "Regular").expect("a face");
     assert!(!matches!(f.bytes, FontBytes::Static(_)), "the installed file draws, not the built-in face");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A file records the face a style draws in (#1025) only when the database has that very style:
+/// a near style drawn in its place is no record of the font the file names.
+#[test]
+fn a_style_has_an_identity_only_when_its_own_face_or_named_instance_is_here() {
+    let Some(bytes) = stand_in() else {
+        eprintln!("skipping: no font to stand in");
+        return;
+    };
+    let mut db = FontDb::default();
+    db.add(face(bytes, false, "Regular", "Brand-Regular"));
+    let regular = db.identity("Brand Sans", "Regular").map(|i| i.postscript);
+    assert_eq!(regular, Some(Some("Brand-Regular".into())));
+    assert!(db.find("Brand Sans", "Black").is_some(), "a near style draws");
+    assert_eq!(db.identity("Brand Sans", "Black"), None, "but isn't the face the file names");
+    let mut variable = face(bytes, false, "Light", "Brand-Variable");
+    variable.instances.push(NamedInstance { name: "Black".into(), coords: Vec::new(), postscript: Some("Brand-Black".into()) });
+    db.add(variable);
+    assert_eq!(db.identity("Brand Sans", "Black").and_then(|i| i.postscript).as_deref(), Some("Brand-Black"));
+    assert_eq!(db.identity("No Such Family", "Regular"), None);
 }
